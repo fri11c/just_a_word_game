@@ -2,7 +2,7 @@ const SIZE = 750;// = Math.min(windowWidth, windowHeight);
 const DESTROYING_TIME = 250;
 
 const LONG_WORDS = [
-    "incomprehensibilities", "indisciplinary", "uncharacteristically", "inconsequential", "surreptitious", "Hypothetically", 
+    "incomprehensibilities", "indisciplinary", "biosignature", "inconsequential", "surreptitious", "hypothetically", "unmanageable", "collaborative", "implementation", "underdeveloped", "unavailingness", "misutilization", "lexicographist", "nontheoretical"
 ]
 
 //Word types
@@ -10,14 +10,15 @@ const WORD_TYPES = {
     FALLING: 0,
     STANDING: 1,
     LONG: 2,
-    VERY_LONG: 4
+    VERY_LONG: 4,
+    FLIP: 8,
 };
 
 let next_words = [];
 
 const FALLING_SPEED = 0.05; //ms/s
 const SHOW_TIME = 1000; //ms
-const SECOUND_SHOW_TIME = 750;
+const SECOUND_SHOW_TIME = 750; //ms
 const DOWN_TIME = 500; //ms
 
 class Word {
@@ -62,7 +63,7 @@ class Word {
     update(deltaTime) {
         this.destroyingTimer -= deltaTime;
         this.showingTimer -= deltaTime;
-        if(this.type == WORD_TYPES.FALLING) {
+        if(this.type % 2 == WORD_TYPES.FALLING) {
             this.y += FALLING_SPEED * deltaTime * ((this.destroyingTimer < 0)? 1 : (1 - this.destroyingTimer / DESTROYING_TIME) * 0.75);
         }
     }
@@ -71,7 +72,15 @@ class Word {
         noStroke();
         fill(255);
         textAlign(LEFT, TOP)
+        
+        push();
+        if(this.showingTimer > 0 && (this.type & WORD_TYPES.FLIP) != 0) {
+            translate(this.x + this.textWidth / 2, this.y);
+            scale(this.showingTimer / SHOW_TIME * -2 + 1, 1);
+            translate(-this.x - this.textWidth / 2, -this.y);
+        }
         text(this.text, this.x, this.y);
+        pop();
 
         if(this.showingTimer < 0) {
             fill(200);
@@ -96,7 +105,7 @@ class State {
 
 const STATES = [
     new State([WORD_TYPES.FALLING], 1),
-    new State([WORD_TYPES.FALLING, WORD_TYPES.FALLING], 2),
+    new State([WORD_TYPES.FALLING, WORD_TYPES.FALLING | WORD_TYPES.FLIP], 1),
     new State([WORD_TYPES.FALLING, WORD_TYPES.FALLING], 3),
     new State([WORD_TYPES.LONG | WORD_TYPES.STANDING, WORD_TYPES.FALLING], 0),
 ];
@@ -229,8 +238,14 @@ let state = 0;
 
 let lastmillis = 0;
 
+function preload() {
+
+}
+
 function setup() {
     createCanvas(SIZE,SIZE);
+
+    angleMode(DEGREES);
 
     textFont('Arial', SIZE / 30);
     textAlign(CENTER, CENTER);
