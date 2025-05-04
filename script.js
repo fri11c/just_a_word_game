@@ -12,11 +12,12 @@ const WORD_TYPES = {
     LONG: 2,
     VERY_LONG: 4,
     FLIP: 8,
+    LETTER: 16,
 };
 
 let next_words = [];
 
-const FALLING_SPEED = 0.05; //ms/s
+const FALLING_SPEED = 0.04; //px/ms
 const SHOW_TIME = 1000; //ms
 const SECOUND_SHOW_TIME = 750; //ms
 const DOWN_TIME = 500; //ms
@@ -25,10 +26,13 @@ class Word {
     constructor(type, words) {
         this.text = '';
 
+        if(type == WORD_TYPES.LETTER) {
+            this.text = String.fromCharCode(Math.floor(Math.random() * 26) + 97);
+        }
         if(type & WORD_TYPES.VERY_LONG != 0) {
             this.text = LONG_WORDS[Math.floor(Math.random() * LONG_WORDS.length)].toLowerCase();
         }
-        else {
+        else if(type != WORD_TYPES.LETTER) {
             this.text = next_words[0];
             next_words.splice(0, 1);
         }
@@ -37,9 +41,12 @@ class Word {
         
         this.type = type;
         this.textWidth = textWidth(str(this.text));
-        print(this.text);
         
         this.x = Math.random() * (SIZE - this.textWidth);
+        if(type == WORD_TYPES.LETTER) {
+            this.x = SIZE / 2 - this.textWidth / 2;
+            this.y = 0;
+        }
         if(type % 2 == WORD_TYPES.FALLING) {
             this.y = 0;
         
@@ -58,13 +65,28 @@ class Word {
         
         this.destroyingTimer = -1;
         this.showingTimer = SHOW_TIME
+
+        this.value = 64;
     }
     
     update(deltaTime) {
         this.destroyingTimer -= deltaTime;
         this.showingTimer -= deltaTime;
+        if(this.type == WORD_TYPES.LETTER) {
+            this.showingTimer = -1;
+        }
         if(this.type % 2 == WORD_TYPES.FALLING) {
             this.y += FALLING_SPEED * deltaTime * ((this.destroyingTimer < 0)? 1 : (1 - this.destroyingTimer / DESTROYING_TIME) * 0.75);
+        }
+        if(this.type == WORD_TYPES.LETTER) {
+            let dirx = rocket.x - this.x;
+            let diry = rocket.y - this.y;
+            let dist = Math.sqrt(dirx * dirx + diry * diry);
+            dirx /= dist;
+            diry /= dist;
+
+            this.x += dirx * FALLING_SPEED * deltaTime;
+            this.y += diry * FALLING_SPEED * deltaTime;
         }
     }
 
@@ -82,12 +104,12 @@ class Word {
         text(this.text, this.x, this.y);
         pop();
 
-        if(this.showingTimer < 0) {
+        if(this.showingTimer < 0 && this.type != WORD_TYPES.LETTER) {
             fill(200);
             rect(this.x - 1 + textWidth(this.text.substring(0, this.cur_index)), this.y - 1, textWidth(this.text.substring(this.cur_index)) + 2, textAscent() + textDescent() + 2);
         }
 
-        if(this.destroyingTimer > 0) {
+        if(this.destroyingTimer > 0 && this.type != WORD_TYPES.LETTER) {
             fill(200, 200, 200, (this.destroyingTimer / DESTROYING_TIME) * 255);
             rect(this.x + textWidth(this.text.substring(0, this.cur_index - 1)), this.y - 1, textWidth(this.text.at(this.cur_index - 1)) + 2, 2 + (textAscent() + textDescent()));
         }
@@ -135,6 +157,15 @@ function newState() {
     };
 }
 
+const GAME_STATE = {
+    PLAYING: 0,
+    GAME_OVER: 1,
+    START: 2,
+};
+
+let game_state = GAME_STATE.START;
+
+
 class Rocket {
     constructor() {
         this.SIZE = SIZE / 15;
@@ -151,6 +182,9 @@ class Rocket {
         this.lastWordIndex = [];
 
         this.downTimer = -1;
+
+        this.score = 0;
+        this.lives = 3;
     }
 
     keydown() {
@@ -189,11 +223,33 @@ class Rocket {
         this.destroyingTimer -= deltaTime;
         this.downTimer -= deltaTime;
 
+        for(let i = 0; i < words.length; i++) {
+            if(words[i].y > this.y - textAscent() - textDescent()) {
+                words.splice(i, 1);
+                if(words.length == 0) {
+                    newState();
+                }
+                i--;
+                this.lives--;
+                if(this.lives <= 0) {
+                    game_state = GAME_STATE.GAME_OVER;
+                }
+            }
+        }
+
         if(this.destroyingTimer < 0) {
 
             for(let i = 0; i < this.nextWordDestroy.length; i++) {
                 if(this.nextWordDestroy[i]) {
+                    //spane letter
+                    if(Math.random() < 0.33) {
+                        words.push(new Word(WORD_TYPES.LETTER, words));
+                        print("a");
+                    }
+
+                    this.score += words[this.lastWordIndex[i]].value;
                     words.splice(this.lastWordIndex[i], 1);
+                    
                     
                     if(words.length == 0) {
                         newState();
@@ -229,9 +285,19 @@ class Rocket {
                 line(this.x + this.SIZE / 2, this.y - 1, this.destroyLineX[i], this.destroyLineY[i]);
             }
         }
+
+        fill(255);
+        noStroke(0);
+        textAlign(LEFT, TOP);
+        text(this.score, 16, 16)
+
+        for(let i = 0; i < this.lives; i++) {
+            fill(255, 0, 0);
+            rect(SIZE - SIZE / 20 * (i + 1), SIZE / 20 - SIZE / 25, SIZE / 25, SIZE / 25);
+        }
+
     }
 }
-
 
 let rocket = new Rocket();
 let state = 0;
@@ -250,13 +316,13 @@ function setup() {
     textFont('Arial', SIZE / 30);
     textAlign(CENTER, CENTER);
 
-    document.addEventListener('keydown', (event) => {
-        if(event.key.length === 1) {
+    document.addEventListener('keypress', (event) => {
+        if(event.key.length === 1 && game_state == GAME_STATE.PLAYING) {
             rocket.letter = event.key.toLowerCase();
             rocket.letterOld = event.key.toLowerCase();
             rocket.keydown();
         }
-        if(event.key === 'Enter') {
+        if(event.key === 'Enter' && game_state == GAME_STATE.PLAYING) {
             rocket.letter = '';
             rocket.letterOld = '';
 
@@ -265,12 +331,23 @@ function setup() {
                 rocket.destroyingTimer = -1;
                 words[i].destroyingTimer = -1;
                 words[i].cur_index = 0;
+
+                words[i].value /= 2;
+                if(words[i].value < 1) {
+                    words[i].value = 0;
+                }
             }
             
         }
-    });
+        if(event.key === 'Enter' && (game_state == GAME_STATE.GAME_OVER || game_state == GAME_STATE.START)) {
+            game_state = GAME_STATE.PLAYING;
+            rocket = new Rocket();
+            state = 0;
+            words = [];
 
-    newState();
+            newState();
+        }
+    });
 }
 
 function draw() {
@@ -279,14 +356,37 @@ function draw() {
     deltaTime = millis() - lastmillis;
     lastmillis = millis();
 
-    for(let i = 0; i < words.length; i++) {
-        words[i].update(deltaTime);
+    if(game_state == GAME_STATE.PLAYING) {
+        for(let i = 0; i < words.length; i++) {
+            words[i].update(deltaTime);
+        }
+        rocket.update(deltaTime);
     }
-    rocket.update(deltaTime);	
+    else if(game_state == GAME_STATE.GAME_OVER) {
+        fill(255, 255, 0);
+        textAlign(CENTER, CENTER);
+        textSize(SIZE / 10);
+        text("GAME OVER", SIZE / 2, SIZE / 2 - SIZE / 20);
+        textSize(SIZE / 20);
+        text("Score: " + rocket.score, SIZE / 2, SIZE / 2 + SIZE / 20);
+        textSize(SIZE / 30);
+        text("Press enter to restart", SIZE / 2, SIZE / 2 + SIZE / 10);
+    }
+    else if(game_state == GAME_STATE.START) {
+        fill(255, 255, 0);
+        stroke(255);
+        strokeWeight(0.5);
+        textAlign(CENTER, CENTER);
+        textSize(SIZE / 10);
+        text("just_a_word_game", SIZE / 2, SIZE / 2 - SIZE / 20);
+        textSize(SIZE / 30);
+        text("Press enter to start", SIZE / 2, SIZE / 2 + SIZE / 20);
+    }
 
-    
-    for(let i = 0; i < words.length; i++) {
-        words[i].draw();
+    if(game_state == GAME_STATE.PLAYING) {
+        for(let i = 0; i < words.length; i++) {
+            words[i].draw();
+        }
     }
     rocket.draw();
 }
