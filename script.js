@@ -1,49 +1,64 @@
 const SIZE = 750;// = Math.min(windowWidth, windowHeight);
 const DESTROYING_TIME = 250;
 
+const LONG_WORDS = [
+    "incomprehensibilities", "indisciplinary", "uncharacteristically", "inconsequential", "surreptitious", "Hypothetically", 
+]
+
 //Word types
 const WORD_TYPES = {
     FALLING: 0,
     STANDING: 1,
+    LONG: 2,
+    VERY_LONG: 4
 };
+
+let next_words = [];
 
 const FALLING_SPEED = 0.05; //ms/s
 const SHOW_TIME = 1000; //ms
 const SECOUND_SHOW_TIME = 750;
+const DOWN_TIME = 500; //ms
 
 class Word {
-    constructor(type) {
+    constructor(type, words) {
         this.text = '';
 
-        const xhr = new XMLHttpRequest();
-        xhr.open("GET", "https://random-word-api.vercel.app/api?words=1");
-        xhr.send();
-        xhr.responseType = "json";
-        xhr.onload = () => {
-        if (xhr.readyState == 4 && xhr.status == 200) {
-            const data = xhr.response;
-            console.log(data);
-            this.text = data[0].toLowerCase();
-        } else {
-            this.text = 'error';
-            console.log(`Error: ${xhr.status}`);
+        if(type & WORD_TYPES.VERY_LONG != 0) {
+            this.text = LONG_WORDS[Math.floor(Math.random() * LONG_WORDS.length)].toLowerCase();
         }
-        };
-        this.cur_index = 0;
+        else {
+            this.text = next_words[0];
+            next_words.splice(0, 1);
+        }
 
+        this.cur_index = 0;
+        
         this.type = type;
-        this.x = Math.random() * (SIZE - textWidth(this.text));
-        if(type === WORD_TYPES.FALLING) {
+        this.textWidth = textWidth(str(this.text));
+        print(this.text);
+        
+        this.x = Math.random() * (SIZE - this.textWidth);
+        if(type % 2 == WORD_TYPES.FALLING) {
             this.y = 0;
+        
+            //check if the word is in another words
+            for(let i = 0; i < words.length; i++) {
+                let word = words[i];
+                if(this.x + this.textWidth > word.x && this.x < word.x + this.textWidth) {
+                    this.x = Math.random() * (SIZE - this.textWidth);
+                    i = -1;
+                }
+            }
         }
-        else if(type === WORD_TYPES.STANDING) {
+        else if(type % 2 == WORD_TYPES.STANDING) {
             this.y = Math.random() * (SIZE / 3) + SIZE / 3;
         }
-
+        
         this.destroyingTimer = -1;
         this.showingTimer = SHOW_TIME
     }
-
+    
     update(deltaTime) {
         this.destroyingTimer -= deltaTime;
         this.showingTimer -= deltaTime;
@@ -72,6 +87,45 @@ class Word {
 
 let words = [];
 
+class State {
+    constructor(word_types, next_state) {
+        this.word_types = word_types;
+        this.next_state = next_state;
+    }
+}
+
+const STATES = [
+    new State([WORD_TYPES.FALLING], 1),
+    new State([WORD_TYPES.FALLING, WORD_TYPES.FALLING], 2),
+    new State([WORD_TYPES.FALLING, WORD_TYPES.FALLING], 3),
+    new State([WORD_TYPES.LONG | WORD_TYPES.STANDING, WORD_TYPES.FALLING], 0),
+];
+
+function newState() {
+    state = STATES[state].next_state;
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", `https://random-word-api.vercel.app/api?words=${ STATES[state].word_types.length }`, true);
+    xhr.responseType = "json";
+    xhr.send(null);
+    xhr.onload = function() {
+        if (xhr.readyState == 4 && xhr.status == 200) {
+            const data = xhr.response;
+            console.log(data);
+            next_words = data.map(word => word.toLowerCase());
+
+            words = [];
+            
+            STATES.at(state).word_types.forEach(word_type => {
+                words.push(new Word(word_type, words));
+            });
+        } else {
+            console.log(`Error: ${xhr.status} ${xhr.readyState}`);
+        }
+        
+    };
+}
+
 class Rocket {
     constructor() {
         this.SIZE = SIZE / 15;
@@ -81,43 +135,67 @@ class Rocket {
         this.letterOld = '';
 
         this.destroyingTimer = -1;
-        this.destroyLineX = 100;
-        this.destroyLineY = 100;
+        this.destroyLineX = [];
+        this.destroyLineY = [];
 
-        this.nextWordDestroy = false;
-        this.lastWordIndex = null;
+        this.nextWordDestroy = [];
+        this.lastWordIndex = [];
+
+        this.downTimer = -1;
+    }
+
+    keydown() {
+        if(this.downTimer < 0) {
+            this.destroyLineX = [];
+            this.destroyLineY = [];
+
+            let destroySomething = false;
+            for(let i = 0; i < words.length; i++) {
+                let word = words[i];
+                if(word.text.at(word.cur_index) == this.letter && word.showingTimer < 0) {
+                    destroySomething = true;
+                    word.cur_index++;
+                    this.lastWordIndex.push(i);
+                    if(word.cur_index >= word.text.length) {
+                        this.nextWordDestroy.push(true);
+                    }
+                    this.letterOld = this.letter;
+
+                    this.destroyingTimer = DESTROYING_TIME;
+                    word.destroyingTimer = DESTROYING_TIME;
+                    this.destroyLineX.push(word.x + textWidth(word.text.substring(0, word.cur_index - 1)) + textWidth(word.text[word.cur_index - 1]) / 2);
+                    this.destroyLineY.push(word.y - 1 + (textAscent() + textDescent()));
+                }
+            }
+            if(destroySomething) {
+                this.letter = '';
+            }
+            else if(this.letter != '') {
+                this.downTimer = DOWN_TIME;
+            }
+        }
     }
 
     update(deltaTime) {
         this.destroyingTimer -= deltaTime;
-
-        for(let i = 0; i < words.length; i++) {
-            let word = words[i];
-            if(word.text.at(word.cur_index) == this.letter && word.showingTimer < 0) {
-                word.cur_index++;
-                this.lastWordIndex = i;
-                if(word.cur_index >= word.text.length) {
-                    this.nextWordDestroy = true;
-                }
-                this.letterOld = this.letter;
-                this.letter = '';
-
-                this.destroyingTimer = DESTROYING_TIME;
-                word.destroyingTimer = DESTROYING_TIME;
-                this.destroyLineX = word.x + textWidth(word.text.substring(0, word.cur_index - 1)) + textWidth(word.text[word.cur_index - 1]) / 2;
-                this.destroyLineY = word.y - 1 + (textAscent() + textDescent());
-            }
-        }
+        this.downTimer -= deltaTime;
 
         if(this.destroyingTimer < 0) {
-            if(this.lastWordIndex !== null) {
+
+            for(let i = 0; i < this.nextWordDestroy.length; i++) {
+                if(this.nextWordDestroy[i]) {
+                    words.splice(this.lastWordIndex[i], 1);
+                    
+                    if(words.length == 0) {
+                        newState();
+                    }
+                }
                 this.letterOld = '';
             }
-            if(this.nextWordDestroy) {
-                words.splice(this.lastWordIndex, 1);
-                this.nextWordDestroy = false;
-                this.lastWordIndex = null;
-            }
+            
+            this.nextWordDestroy = [];
+            this.lastWordIndex = [];
+
         }
     }
 
@@ -126,38 +204,46 @@ class Rocket {
         fill(255);
         rect(this.x, this.y, this.SIZE, this.SIZE);
 
+        if(this.downTimer > 0) {
+            fill(255, 0, 0, (this.downTimer / DOWN_TIME) * 255);
+            rect(this.x, this.y, this.SIZE, this.SIZE);
+        }
+
         fill(0);
         textAlign(CENTER, CENTER);
         text(this.letterOld, this.x + this.SIZE / 2, this.y + this.SIZE / 2);
 
         if(this.destroyingTimer > 0) {
-            stroke((this.destroyingTimer / DESTROYING_TIME) * 255);
-            strokeWeight(2);
-            line(this.x + this.SIZE / 2, this.y - 1, this.destroyLineX, this.destroyLineY);
+            for(let i = 0; i < this.destroyLineX.length; i++) {
+                stroke((this.destroyingTimer / DESTROYING_TIME) * 255);
+                strokeWeight(2);
+                line(this.x + this.SIZE / 2, this.y - 1, this.destroyLineX[i], this.destroyLineY[i]);
+            }
         }
     }
-
-
 }
 
+
 let rocket = new Rocket();
+let state = 0;
 
 let lastmillis = 0;
 
 function setup() {
     createCanvas(SIZE,SIZE);
 
-    textFont("Times new Roman", SIZE / 30);
+    textFont('Arial', SIZE / 30);
     textAlign(CENTER, CENTER);
 
     document.addEventListener('keydown', (event) => {
         if(event.key.length === 1) {
             rocket.letter = event.key.toLowerCase();
             rocket.letterOld = event.key.toLowerCase();
+            rocket.keydown();
         }
         if(event.key === 'Enter') {
-            rocket.letter = ' ';
-            rocket.letterOld = ' ';
+            rocket.letter = '';
+            rocket.letterOld = '';
 
             for(let i = 0; i < words.length; i++) {
                 words[i].showingTimer = SECOUND_SHOW_TIME;
@@ -165,10 +251,11 @@ function setup() {
                 words[i].destroyingTimer = -1;
                 words[i].cur_index = 0;
             }
+            
         }
     });
 
-    words.push(new Word(WORD_TYPES.FALLING));
+    newState();
 }
 
 function draw() {
