@@ -43,26 +43,29 @@ class Word {
         this.textWidth = textWidth(str(this.text));
         
         this.x = Math.random() * (SIZE - this.textWidth);
+        if(type % 2 == WORD_TYPES.STANDING) {
+            this.x = Math.random() * (SIZE / 3 - this.textWidth) + SIZE / 3;
+        }
         //check if the word is in another words
         for(let i = 0; i < words.length; i++) {
             let word = words[i];
-            if(this.x + this.textWidth > word.x && this.x < word.x + this.textWidth) {
+            if(this.x + this.textWidth > word.x && this.x < word.x + this.textWidth && type % 2 != WORD_TYPES.STANDING) {
                 this.x = Math.random() * (SIZE - this.textWidth);
                 i = -1;
             }
         }
-        if(type == WORD_TYPES.LETTER) {
-            this.y = SIZE / 10 - SIZE / 25;
-        }
         if(type % 2 == WORD_TYPES.FALLING) {
             this.y = SIZE / 10 - SIZE / 25;
+        }
+        if(type == WORD_TYPES.LETTER) {
+            this.y = SIZE / 10 - SIZE / 25 + Math.random() * SIZE / 2;
         }
         else if(type % 2 == WORD_TYPES.STANDING) {
             this.y = Math.random() * (SIZE / 3) + SIZE / 3;
         }
         
         this.destroyingTimer = -1;
-        this.showingTimer = SHOW_TIME
+        this.showingTimer = SHOW_TIME;
 
         this.value = (this.type == WORD_TYPES.LETTER)? 2 : 64;
     }
@@ -159,34 +162,48 @@ const STATES = [
     new State([WORD_TYPES.VERY_LONG | WORD_TYPES.FALLING, WORD_TYPES.FALLING | WORD_TYPES.LONG], 6),
 ];
 
-function newState() {
-    state = STATES[state].next_state;
+function getWords(num) {
+
+    next_words = [];
+
+    let diff = Math.floor(Math.random() * 2) + 1;
 
     const xhr = new XMLHttpRequest();
-    xhr.open("GET", `https://random-word-api.vercel.app/api?words=${ STATES[state].word_types.length }`, true);
+    xhr.open("GET", `https://random-word-api.herokuapp.com/word?number=${ num }&diff=${diff}&lang=en`, true);
     xhr.responseType = "json";
-    xhr.send(null);
     xhr.onload = function() {
         if (xhr.readyState == 4 && xhr.status == 200) {
             const data = xhr.response;
+            
             next_words = data.map(word => word.toLowerCase());
 
             words = [];
-            
+
             STATES.at(state).word_types.forEach(word_type => {
                 words.push(new Word(word_type, words));
             });
+            
         } else {
             console.log(`Error: ${xhr.status} ${xhr.readyState}`);
         }
         
     };
+    xhr.send(null);
+
+    return;
+}
+
+function newState() {
+    state = STATES[state].next_state;
+
+    getWords(STATES[state].word_types.length);
 
     FALLING_SPEED += 0.003;
     if(STATES[state].veldowm) {
         FALLING_SPEED -= 0.00105;
     }
     if(FALLING_SPEED > 1) FALLING_SPEED = 1;
+    
     DOWN_TIME -= 10;
     if(DOWN_TIME < 100) DOWN_TIME = 100;
 }
@@ -227,10 +244,13 @@ class Rocket {
             this.destroyLineY = [];
 
             let destroySomething = false;
+            let miss = true;
             for(let i = 0; i < words.length; i++) {
                 let word = words[i];
                 if(word.text.at(word.cur_index) == this.letter && word.showingTimer < 0) {
                     destroySomething = true;
+                    miss = false;
+
                     word.cur_index++;
                     this.lastWordIndex.push(i);
                     this.nextWordDestroy.push(word.cur_index >= word.text.length);
@@ -243,11 +263,14 @@ class Rocket {
                 
                     if(word.cur_index >= word.text.length) this.score += word.value;
                 }
+                if(word.showingTimer >= 0) {
+                    miss = false;
+                }
             }
             if(destroySomething) {
                 this.letter = '';
             }
-            else if(this.letter != '') {
+            if(this.letter != '' && miss) {
                 this.downTimer = DOWN_TIME;
             }
         }
@@ -267,7 +290,8 @@ class Rocket {
                 this.lives--;
                 if(this.lives <= 0) {
                     game_state = GAME_STATE.GAME_OVER;
-                    downTimer = -1;
+                    console.log("gameover", this.lives);
+                    this.downTimer = -1;
                 }
             }
         }
@@ -279,8 +303,8 @@ class Rocket {
                     words.splice(this.lastWordIndex[i] - numAlreadyDestroyedObj, 1);
                     numAlreadyDestroyedObj++;
                     
-                    //spane letter
-                    if(Math.random() < 0.33) {
+                    //spone letter
+                    if(Math.random() < 0.5) {
                         words.push(new Word(WORD_TYPES.LETTER, words));
                     }
                     
